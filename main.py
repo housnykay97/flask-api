@@ -4,7 +4,6 @@
 # 3. It has to have a status code (200, 201, 403).
 # 4. It has to return data as JSON (Key : Value pairs).
 from flask import Flask, request, jsonify
-import json
 
 app = Flask(__name__)
 
