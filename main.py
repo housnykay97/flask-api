@@ -24,6 +24,7 @@ session = Session(engine)
 user = {"id": 1,
         "full_name": "Hussna",
         "email": "husna1@gmail.com",
+        "phone_number": "0700539097",
         "password": "husna1"}
 
 
@@ -62,7 +63,8 @@ def products():
             p = {"id": prod.id,
                  "product_name": prod.product_name,
                  "buying_price": prod.buying_price,
-                 "selling_price": prod.selling_price} 
+                 "selling_price": prod.selling_price,
+                 "created_at": prod.created_at.strftime("%Y-%m-%d %I:%M %p") if prod.created_at else None} 
             results.append(p)
         return jsonify(results), 200
     
@@ -98,7 +100,8 @@ def purchases():
         for pur in purchases:
             p = {"id": pur.id,
                  "product_id": pur.product_id,
-                 "total_cost": pur.total_cost} 
+                 "total_cost": pur.total_cost,
+                 "created_at": pur.created_at.strftime("%Y-%m-%d %I:%M %p") if pur.created_at else None} 
             results.append(p)
         return jsonify(results), 200
     
@@ -129,9 +132,10 @@ def sales():
 
         results = []
         for s in sales:
-            s = {"id": s.id,
-                 "user_id": s.user_id} 
-            results.append(s)
+            sl = {"id": s.id,
+                 "user_id": s.user_id,
+                 "created_at": s.created_at.strftime("%Y-%m-%d %I:%M %p") if s.created_at else None} 
+            results.append(sl)
         return jsonify(results), 200
     
     elif request.method == "POST":
@@ -151,7 +155,7 @@ def sales():
 
 
 # SALES DETAILS
-@app.route("/sales_details",methods = ["GET","POST"])
+@app.route("/sales-details",methods = ["GET","POST"])
 def sales_details():
     if request.method == "GET":
         query = select(SalesDetail)
@@ -197,7 +201,7 @@ def payments():
                  "sale_id": p.sale_id,
                  "payment_method": p.payment_method,
                  "amount_paid": p.amount_paid,
-                 "payment_date": p.payment_date.strftime("%Y-%m-%d %I:%M %p") if p.payment_date else None} 
+                 "created_at": p.created_at.strftime("%Y-%m-%d %I:%M %p") if p.created_at else None} 
             results.append(p)
         return jsonify(results), 200
     
