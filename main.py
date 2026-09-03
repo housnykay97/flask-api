@@ -5,12 +5,16 @@
 # 4. It has to return data as JSON (Key : Value pairs).
 # 200 -> success, 201 -> created, 400 -> bad request, 401 -> unauthorized, 404 -> Not Found, 409 -> conflict (email exists), 500 -> server error
 
+
 from flask import Flask, request, jsonify
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from models import Base, Product, User, Purchase, Sale, SalesDetail, Payment
+from flask_bcrypt import Bcrypt
 
 app = Flask(__name__)
+
+bcrypt = Bcrypt(app)
 
 # create a connection to the database using sqlalchemy engine
 engine = create_engine("sqlite:///./flask_duka_api.db", echo=True)
@@ -21,25 +25,8 @@ Base.metadata.create_all(engine)
 # create a session to do sql transactions
 session = Session(engine)
 
-user = {"id": 1,
-        "full_name": "Hussna",
-        "email": "husna1@gmail.com",
-        "phone_number": "0700539097",
-        "password": "husna1"}
 
-
-@app.before_request
-def before_request():
-    try:
-        print("A request is coming in!")
-        new_user = User(user)
-        session.add(new_user)
-        session.commit()
-        return jsonify({"Message": "User added successfully"})
-    except:
-        print("Error found")
-
-
+# HOME
 @app.route("/")
 def home():
     if request.method == "GET":
@@ -61,6 +48,7 @@ def products():
         results = []
         for prod in products:
             p = {"id": prod.id,
+                 "user_id": prod.user_id,
                  "product_name": prod.product_name,
                  "buying_price": prod.buying_price,
                  "selling_price": prod.selling_price,
@@ -70,12 +58,12 @@ def products():
     
     elif request.method == "POST":
         data = request.get_json()
-        if data["product_name"] == "" or data["buying_price"] == "" or data["selling_price"] == "":
+        if not data or not data.get("user_id") or not data.get("product_name") or not data.get("buying_price") or not data.get("selling_price"):
             return jsonify({"Error": "Ensure all fields are set"}), 403
         else:
             # store in the database
             new_product = Product(
-                user_id = user["id"],
+                user_id = int(data["user_id"]),
                 product_name = data["product_name"],
                 buying_price = float(data["buying_price"]),
                 selling_price = float(data["selling_price"])
@@ -86,7 +74,6 @@ def products():
     else:
         error = {"Error" : "Method not allowed"}
         return jsonify(error), 405
-
 
 
 # PURCHASES
@@ -107,7 +94,7 @@ def purchases():
     
     elif request.method == "POST":
         data = request.get_json()
-        if data["product_id"] == "" or data["total_cost"] == "":
+        if not data or not data.get("product_id") or not data.get("total_cost"):
             return jsonify({"Error": "product_id and total_cost required"}), 403
         else:
             # store in the database
@@ -140,7 +127,7 @@ def sales():
     
     elif request.method == "POST":
         data = request.get_json()
-        if data["user_id"] == "":
+        if not data.get("user_id"):
             return jsonify({"Error": "Ensure all fields are set"}), 403
         else:
             new_sale = Sale(
@@ -172,7 +159,7 @@ def sales_details():
     
     elif request.method == "POST":
         data = request.get_json()
-        if data["product_id"] == "" or data["sale_id"] == "" or data["quantity"] == "":
+        if not data or not data.get("product_id") or not data.get("sale_id") or not data.get("quantity"):
             return jsonify({"Error": "Ensure all fields are set"}), 403
         else:
             new_detail = SalesDetail(
@@ -207,7 +194,7 @@ def payments():
     
     elif request.method == "POST":
         data = request.get_json()
-        if data["sale_id"] == "" or data["payment_method"] == "" or data["amount_paid"] == "":
+        if not data or not data.get("sale_id") or not data.get("payment_method") or not data.get("amount_paid"):
             return jsonify({"Error": "Ensure all fields are set"}), 403
         else:
             new_payment = Payment(
@@ -221,7 +208,78 @@ def payments():
     else:
         error = {"Error" : "Method not allowed"}
         return jsonify(error), 405
+
+# USERS
+@app.route("/users", methods=["GET"])
+def get_users():
+    query = select(User)
+    users = session.scalars(query)
+    results = []
+    for u in users:
+        results.append({
+            "id": u.id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "phone_number": u.phone_number,
+            "created_at": u.created_at.strftime("%Y-%m-%d %I:%M %p") if u.created_at else None
+        })
+    return jsonify(results), 200
+
+
+# REGISTER
+@app.route("/register",methods = ["GET","POST"])
+def register():
+    if request.method == "GET":
+        return jsonify({"Error": "Method not allowed"}), 405
     
+    elif request.method == "POST":
+        data = request.get_json()
+
+        # Check if fields are set
+        if not data or not data.get("full_name") or not data.get("email") or not data.get("password"):
+            return jsonify({"Error": "Ensure all fields are set"}), 403
+
+        # Check if email exists
+        existing = session.scalars(select(User).where(User.email == data["email"])).first()
+        if existing:
+            return jsonify({"Error": "Email already exists"}), 409
+
+        # Hash password
+        hashed_pw = bcrypt.generate_password_hash(data["password"]).decode('utf-8')
+
+        # Store data 
+        new_user = User(
+            full_name = data["full_name"],
+            email = data["email"],
+            phone_number = data.get("phone_number", ""),
+            password = hashed_pw
+        )
+        session.add(new_user)
+        session.commit()
+        return jsonify({"id": new_user.id}), 201
+
+
+# LOGIN   
+@app.route("/login",methods = ["GET","POST"])
+def login():
+    if request.method == "GET":
+        return jsonify({"Error": "Method not allowed"}), 405
+
+    elif request.method == "POST":
+        data = request.get_json()
+
+        # Check if fields are set
+        if not data or not data.get("email") or not data.get("password"):
+            return jsonify({"Error": "email and password required"}), 403
+
+        user = session.scalars(select(User).where(User.email == data["email"])).first()
+
+        # Check matching Bcrypt
+        if not user or not bcrypt.check_password_hash(user.password, data["password"]):
+            return jsonify({"Error": "Invalid email or password"}), 401
+
+        # Return id 200 if all info is correct
+        return jsonify({"id": user.id}), 200
 
 app.run(debug=True)
 
