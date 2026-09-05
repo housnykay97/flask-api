@@ -7,6 +7,7 @@ from sqlalchemy import DateTime
 class Base(DeclarativeBase):
     pass
 
+
 class TimestampMixin:
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda:datetime.now())
 
@@ -32,6 +33,7 @@ class Product(TimestampMixin, Base):
 class Purchase(TimestampMixin, Base):
     __tablename__ = "purchases"
     id : Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id")) 
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     total_cost: Mapped[float] = mapped_column(Float)
 

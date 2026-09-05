@@ -7,12 +7,18 @@
 
 
 from flask import Flask, request, jsonify
+from flask_jwt_extended import JWTManager, jwt_required, create_access_token, get_jwt_identity
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from models import Base, Product, User, Purchase, Sale, SalesDetail, Payment
 from flask_bcrypt import Bcrypt
 
+
 app = Flask(__name__)
+
+app.config["JWT_SECRET_KEY"] = "abcdefgbhyrdhkihgffsdd12234"
+
+jwt = JWTManager(app)
 
 bcrypt = Bcrypt(app)
 
@@ -39,10 +45,13 @@ def home():
 
 # PRODUCTS
 @app.route("/products",methods = ["GET","POST"])
+@jwt_required()
 def products():
+    current_user_id = int(get_jwt_identity())
+    
     if request.method == "GET":
         # fetch data from the database
-        query = select(Product)
+        query = select(Product).where(Product.user_id == current_user_id) # only my products
         products = session.scalars(query)
 
         results = []
@@ -58,12 +67,12 @@ def products():
     
     elif request.method == "POST":
         data = request.get_json()
-        if not data or not data.get("user_id") or not data.get("product_name") or not data.get("buying_price") or not data.get("selling_price"):
+        if not data or not data.get("product_name") or not data.get("buying_price") or not data.get("selling_price"):
             return jsonify({"Error": "Ensure all fields are set"}), 403
         else:
             # store in the database
             new_product = Product(
-                user_id = int(data["user_id"]),
+                user_id = current_user_id,
                 product_name = data["product_name"],
                 buying_price = float(data["buying_price"]),
                 selling_price = float(data["selling_price"])
@@ -78,9 +87,12 @@ def products():
 
 # PURCHASES
 @app.route("/purchases",methods = ["GET","POST"])
+@jwt_required()
 def purchases():
+    current_user_id = int(get_jwt_identity())
+
     if request.method == "GET":
-        query = select(Purchase)
+        query = select(Purchase).where(Purchase.user_id == current_user_id)
         purchases = session.scalars(query)
 
         results = []
@@ -99,6 +111,7 @@ def purchases():
         else:
             # store in the database
             new_purchase = Purchase(
+                user_id = current_user_id,
                 product_id = data["product_id"],
                 total_cost = float(data["total_cost"])
             )
@@ -112,9 +125,12 @@ def purchases():
 
 # SALES
 @app.route("/sales",methods = ["GET","POST"])
+@jwt_required()
 def sales():
+    current_user_id = int(get_jwt_identity())
+
     if request.method == "GET":
-        query = select(Sale)
+        query = select(Sale).where(Sale.user_id == current_user_id) 
         sales = session.scalars(query)
 
         results = []
@@ -126,16 +142,12 @@ def sales():
         return jsonify(results), 200
     
     elif request.method == "POST":
-        data = request.get_json()
-        if not data.get("user_id"):
-            return jsonify({"Error": "Ensure all fields are set"}), 403
-        else:
-            new_sale = Sale(
-                user_id = data["user_id"]
-            )
-            session.add(new_sale)
-            session.commit()
-            return jsonify({"Message": "Sale created successfully"}), 201
+        new_sale = Sale(
+            user_id = current_user_id
+        )
+        session.add(new_sale)
+        session.commit()
+        return jsonify({"Message": "Sale created successfully"}), 201
     else:
         error = {"Error" : "Method not allowed"}
         return jsonify(error), 405
@@ -143,24 +155,28 @@ def sales():
 
 # SALES DETAILS
 @app.route("/sales-details",methods = ["GET","POST"])
+@jwt_required()
 def sales_details():
+    current_user_id = int(get_jwt_identity())
+
     if request.method == "GET":
-        query = select(SalesDetail)
+        query = select(SalesDetail).join(Sale).where(Sale.user_id == current_user_id)
         sales_details = session.scalars(query)
 
         results = []
-        for sd in sales_details:
-            sd = {"id": sd.id,
-                 "product_id": sd.product_id,
-                 "sale_id": sd.sale_id,
-                 "quantity": sd.quantity} 
+        for detail in sales_details:
+            sd = {"id": detail.id,
+                 "product_id": detail.product_id,
+                 "sale_id": detail.sale_id,
+                 "quantity": detail.quantity} 
             results.append(sd)
         return jsonify(results), 200
     
     elif request.method == "POST":
         data = request.get_json()
-        if not data or not data.get("product_id") or not data.get("sale_id") or not data.get("quantity"):
-            return jsonify({"Error": "Ensure all fields are set"}), 403
+        sale = session.get(Sale, data["sale_id"])
+        if not sale or sale.user_id != current_user_id:
+            return jsonify({"Error": "Not allowed"}), 403
         else:
             new_detail = SalesDetail(
                 product_id = data["product_id"],
@@ -177,25 +193,29 @@ def sales_details():
 
 # PAYMENTS
 @app.route("/payments",methods = ["GET","POST"])
+@jwt_required()
 def payments():
+    current_user_id = int(get_jwt_identity())
+
     if request.method == "GET":
-        query = select(Payment)
+        query = select(Payment).join(Sale).where(Sale.user_id == current_user_id)
         payments = session.scalars(query)
 
         results = []
         for p in payments:
-            p = {"id": p.id,
+            pay = {"id": p.id,
                  "sale_id": p.sale_id,
                  "payment_method": p.payment_method,
                  "amount_paid": p.amount_paid,
                  "created_at": p.created_at.strftime("%Y-%m-%d %I:%M %p") if p.created_at else None} 
-            results.append(p)
+            results.append(pay)
         return jsonify(results), 200
     
     elif request.method == "POST":
         data = request.get_json()
-        if not data or not data.get("sale_id") or not data.get("payment_method") or not data.get("amount_paid"):
-            return jsonify({"Error": "Ensure all fields are set"}), 403
+        sale = session.get(Sale, data["sale_id"])
+        if not sale or sale.user_id != current_user_id:
+            return jsonify({"Error": "Not allowed"}), 403
         else:
             new_payment = Payment(
                 sale_id = data["sale_id"],
@@ -211,6 +231,7 @@ def payments():
 
 # USERS
 @app.route("/users", methods=["GET"])
+@jwt_required()
 def get_users():
     query = select(User)
     users = session.scalars(query)
@@ -242,7 +263,7 @@ def register():
         # Check if email exists
         existing = session.scalars(select(User).where(User.email == data["email"])).first()
         if existing:
-            return jsonify({"Error": "Email already exists"}), 409
+            return jsonify({"Error": "Email already exists"}), 403
 
         # Hash password
         hashed_pw = bcrypt.generate_password_hash(data["password"]).decode('utf-8')
@@ -256,7 +277,13 @@ def register():
         )
         session.add(new_user)
         session.commit()
-        return jsonify({"id": new_user.id}), 201
+
+        token = create_access_token(identity=str(new_user.id))
+
+        return jsonify({
+            "Message": "User added successfully",
+            "id": new_user.id,
+            "access_token": token}), 201
 
 
 # LOGIN   
@@ -278,8 +305,12 @@ def login():
         if not user or not bcrypt.check_password_hash(user.password, data["password"]):
             return jsonify({"Error": "Invalid email or password"}), 401
 
+        token = create_access_token(identity=str(user.id))
+
         # Return id 200 if all info is correct
-        return jsonify({"id": user.id}), 200
+        return jsonify({
+            "id": user.id,
+            "access_token": token}), 200
 
 app.run(debug=True)
 
