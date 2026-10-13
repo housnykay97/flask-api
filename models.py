@@ -56,6 +56,13 @@ class Payment(TimestampMixin, Base):
     __tablename__ = "payments"
     id : Mapped[int] = mapped_column(Integer, primary_key=True)
     sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id"))
-    payment_method: Mapped[str] = mapped_column(String(50))
     amount_paid: Mapped[float] = mapped_column(Float)
+    transaction_code: Mapped[str] = mapped_column(String, nullable=True, default=None)
+    mrid: Mapped[str] = mapped_column(String)
+    crid: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String, default="pending")
+    phone_number: Mapped[str] = mapped_column(String)
+    # created_at: Mapped[datetime]
+
+
 
