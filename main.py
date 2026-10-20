@@ -8,6 +8,7 @@ from flask_bcrypt import Bcrypt
 import sentry_sdk
 from sentry_sdk.integrations.flask import FlaskIntegration
 from mpesa import make_stk_push
+from generate_receipts import create_pdf
 
 sentry_sdk.init(
     dsn="https://bc2da717aeef1559e61924bb06216d6d@o4512049724129280.ingest.us.sentry.io/4512049762205696",
@@ -353,41 +354,49 @@ def sales_details():
 
 
 # PAYMENTS
-@app.route("/payments",methods = allowed_methods)
-@jwt_required()
-def payments():
-    current_user_id = int(get_jwt_identity())
-    if request.method == "GET":
-        query = select(Payment).join(Sale).where(Sale.user_id == current_user_id)
-        payments = session.scalars(query)
+# @app.route("/payments",methods = allowed_methods)
+# @jwt_required()
+# def payments():
+#     current_user_id = int(get_jwt_identity())
+#     if request.method == "GET":
+#         query = select(Payment).join(Sale).where(Sale.user_id == current_user_id)
+#         payments = session.scalars(query)
 
-        results = []
-        for p in payments:
-            pay = {"id": p.id,
-                 "sale_id": p.sale_id,
-                 "payment_method": p.payment_method,
-                 "amount_paid": p.amount_paid,
-                 "created_at": p.created_at.strftime("%Y-%m-%d %I:%M %p") if p.created_at else None} 
-            results.append(pay)
-        return jsonify(results), 200
+#         results = []
+#         for p in payments:
+#             pay = {"id": p.id,
+#                  "sale_id": p.sale_id,
+#                  "payment_method": p.payment_method,
+#                  "amount_paid": p.amount_paid,
+#                  "created_at": p.created_at.strftime("%Y-%m-%d %I:%M %p") if p.created_at else None} 
+#             results.append(pay)
+#         return jsonify(results), 200
     
-    elif request.method == "POST":
-        data = request.get_json()
-        sale = session.get(Sale, data["sale_id"])
-        if not sale or sale.user_id != current_user_id:
-            return jsonify({"Error": "Not allowed"}), 403
-        else:
-            new_payment = Payment(
-                sale_id = data["sale_id"],
-                payment_method = data["payment_method"],
-                amount_paid = float(data["amount_paid"])
-            )
-            session.add(new_payment)
-            session.commit()
-            return jsonify({"Message": "Payment added successfully"}), 201
-    else:
-        error = {"Error" : "Method not allowed"}
-        return jsonify(error), 405
+#     elif request.method == "POST":
+#         data = request.get_json()
+#         sale = session.get(Sale, data["sale_id"])
+#         if not sale or sale.user_id != current_user_id:
+#             return jsonify({"Error": "Not allowed"}), 403
+#         else:
+#             new_payment = Payment(
+#                 sale_id = data["sale_id"],
+#                 payment_method = data["payment_method"],
+#                 amount_paid = float(data["amount_paid"])
+#             )
+#             session.add(new_payment)
+#             session.commit()
+#             return jsonify({"Message": "Payment added successfully"}), 201
+#     else:
+#         error = {"Error" : "Method not allowed"}
+#         return jsonify(error), 405
+
+
+# PAYMENTS
+@app.route("/payments",methods=allowed_methods)
+def get_payments():
+    query = select(Payment)
+    payments = session.scalars(query).all()
+    return payments
 
 
 # STK PUSH
@@ -424,22 +433,29 @@ def saf_callback():
         result_code=stkCallback.get('ResultCode')
         mrid = stkCallback.get('MerchantRequestID')
         crid = stkCallback.get('CheckoutRequestID')
-        payment=session.scalars(select(Payment).where(Payment.mrid == mrid, Payment.crid == crid)).first
+
+        payment=session.scalars(select(Payment).where(Payment.mrid == mrid, Payment.crid == crid)).first()
+
         if payment:
             if result_code == 0:
                 callback_metadata = stkCallback.get('CallbackMetadata', {}).get('Item', [])
                 for item in callback_metadata:
                     if item.get('Name') == 'MpesaReceiptNumber':
-                        payment.trans_code = item.get('Value')
+                        payment.transaction_code = item.get('Value')
                 payment.status = "completed"
             else:
                 payment.status = "failed"
 
             # Commit payment status FIRST — this is critical
             session.commit()
+
+            text = f"Trans Code: {payment.transaction_code}, Amount:{payment.amount_paid}, Date:{payment.created_at}"
+            create_pdf(text, payment.transaction_code)
+
     except Exception as e:
         print({"Error for callback",e})
         session.rollback()
+    print("--------callback finished---------",flush=True)
     return {"message":"callback received"}
 
 
